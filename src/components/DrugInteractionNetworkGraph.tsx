@@ -787,6 +787,99 @@ export default function DrugInteractionNetworkGraph({
               </LineChart>
             </div>
 
+            {/* Interactive Responsive Spline LineChart (1 to 10 units) */}
+            <div className="dosage-chart-container" style={{ width: '100%', marginTop: '8px' }}>
+              <svg style={{ height: 0, width: 0, position: 'absolute' }}>
+                <defs>
+                  <linearGradient id="safeMarginGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.38" />
+                    <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.04" />
+                  </linearGradient>
+                </defs>
+              </svg>
+
+              <LineChart
+                height={190}
+                xAxis={[
+                  {
+                    data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+                    scaleType: 'point',
+                    tickLabelStyle: { fill: '#0F2942', fontSize: 9.5, fontWeight: 500 },
+                  },
+                ]}
+                yAxis={[
+                  {
+                    tickLabelStyle: { fill: '#64839c', fontSize: 9 },
+                  },
+                ]}
+                grid={{ horizontal: true, vertical: false }}
+                series={[
+                  {
+                    id: 'safe-margin',
+                    label: 'Safe Margin',
+                    data: [5, 8, 3, 7, 2, 9, 4, 6, 1, 5, 3],
+                    curve: 'catmullRom',
+                    area: true,
+                    color: '#3B82F6',
+                    highlightScope: { highlight: 'series', fade: 'global' },
+                  },
+                  {
+                    id: 'caution-escalation',
+                    label: 'Caution Escalation',
+                    data: [2, 5.5, 2, 8.5, 1.5, 5, 1, 4, 3, 8, 2],
+                    curve: 'catmullRom',
+                    color: '#F59E0B',
+                    highlightScope: { highlight: 'series', fade: 'global' },
+                  },
+                  {
+                    id: 'high-risk-signal',
+                    label: 'High-Risk Signal',
+                    data: [8, 2, 5, 1, 7, 3, 9, 2, 6, 3, 7],
+                    curve: 'catmullRom',
+                    color: '#EF4444',
+                    highlightScope: { highlight: 'series', fade: 'global' },
+                  },
+                ]}
+                experimentalFeatures={{ enablePositionBasedPointerInteraction: true }}
+                margin={{ top: 18, right: 10, bottom: 22, left: 24 }}
+                slotProps={{
+                  legend: {
+                    position: { vertical: 'top', horizontal: 'center' },
+                  },
+                }}
+                sx={{
+                  '& .MuiChartsAxis-line': {
+                    stroke: 'rgba(15, 41, 66, 0.15)',
+                  },
+                  '& .MuiChartsAxis-tick': {
+                    stroke: 'rgba(15, 41, 66, 0.2)',
+                  },
+                  '& .MuiChartsGrid-line': {
+                    stroke: 'rgba(15, 41, 66, 0.08)',
+                    strokeDasharray: '3 3',
+                  },
+                  '& .MuiAreaElement-series-safe-margin': {
+                    fill: 'url(#safeMarginGrad)',
+                  },
+                }}
+              >
+                <ChartsReferenceLine
+                  x={dose}
+                  label={`Active: ${dose}x`}
+                  lineStyle={{
+                    stroke: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
+                    strokeDasharray: '3 3',
+                    strokeWidth: 2,
+                  }}
+                  labelStyle={{
+                    fill: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                  }}
+                />
+              </LineChart>
+            </div>
+
             {doseEscalated ? (
               <div className="dosage-alert-box triggered" style={{ marginTop: '10px' }}>
                 <div className="dosage-alert-badge">⚠️ Illustrative dose warning triggered</div>
