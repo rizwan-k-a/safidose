@@ -213,7 +213,8 @@ function PairwiseScanner({
 
   useEffect(() => {
     let pairIdx = 0;
-    const intervalMs = Math.max(180, Math.min(420, Math.floor(1400 / total)));
+    const totalDuration = 700;
+    const intervalMs = Math.max(25, Math.floor(totalDuration / total));
     const timer = setInterval(() => {
       pairIdx += 1;
       if (pairIdx < total) {
@@ -222,7 +223,7 @@ function PairwiseScanner({
       } else {
         setCompletedPairs((prev) => [...prev, pairIdx - 1]);
         clearInterval(timer);
-        setTimeout(onComplete, 240);
+        setTimeout(onComplete, 40);
       }
     }, intervalMs);
 
@@ -234,6 +235,11 @@ function PairwiseScanner({
 
   return (
     <div className="scanner-container" role="status" aria-live="polite">
+      <div className="scanner-orb-wrap">
+        <div className="agentic-ball-frame" style={{ width: '104px', height: '104px', margin: '0 auto 16px' }}>
+          <AgenticBall size={92} hue={200} swirl={0.25} complexity={6} />
+        </div>
+      </div>
       <div className="scanner-badge-row">
         <span className="scanner-live-pill">
           <span className="scanner-live-dot" />
@@ -717,8 +723,8 @@ function getReviewProfile(findings: Interaction[]) {
   const evidenceCount = findings.filter((finding) => finding.status === 'evidence-backed' || finding.status === 'demonstration').length;
   const incompleteCount = findings.filter((finding) => finding.status === 'incomplete').length;
   const riskScore = Math.min(99, evidenceCount * 22 + incompleteCount * 8);
-  if (riskScore >= 70) return { riskScore, label: 'Immediate check', tone: 'urgent', hue: 12, swirl: .28, complexity: 7 };
-  if (riskScore >= 35) return { riskScore, label: 'Moderate review', tone: 'moderate', hue: 170, swirl: .42, complexity: 5 };
+  if (riskScore >= 70) return { riskScore, label: 'Immediate check', tone: 'urgent', hue: 16, swirl: .28, complexity: 7 };
+  if (riskScore >= 35) return { riskScore, label: 'Moderate review', tone: 'moderate', hue: 174, swirl: .42, complexity: 5 };
   return { riskScore, label: 'Lower source signal', tone: 'minor', hue: 200, swirl: .58, complexity: 3 };
 }
 
@@ -728,7 +734,9 @@ function ConclusionCard({ findings }: { findings: Interaction[] }) {
     <section className="conclusion-card" aria-labelledby="conclusion-title">
       <div className="conclusion-grid">
         <div className="conclusion-story">
-          <div className="agentic-ball-frame"><AgenticBall hue={profile.hue} swirl={profile.swirl} complexity={profile.complexity} /></div>
+          <div className="agentic-ball-frame" style={{ width: '124px', height: '124px' }}>
+            <AgenticBall size={110} hue={profile.hue} swirl={profile.swirl} complexity={profile.complexity} />
+          </div>
           <div className="risk-score" aria-label={`Review priority score ${profile.riskScore} out of 99`}>
             <h2 id="conclusion-title" className="conclusion-title">Review complete</h2>
             <span className="risk-score-label">Review priority score</span>

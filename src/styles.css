@@ -41,7 +41,7 @@ button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; position: relative; isolation: isolate; }
-.topbar { height: 72px; max-width: 1200px; width: calc(100% - 48px); margin: 16px auto 0; padding: 0 24px; display: flex; align-items: center; justify-content: flex-start; gap: 24px; color: var(--ink); background: rgba(255, 255, 255, .42); border: 1px solid rgba(255, 255, 255, .72); border-radius: 26px; box-shadow: 0 12px 30px rgba(0, 0, 0, .08), inset 0 1px 0 rgba(255, 255, 255, .62); backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%); position: relative; z-index: 3; }
+.topbar { height: 72px; max-width: 1152px; width: calc(100% - 48px); margin: 16px auto 0; padding: 0 24px; display: flex; align-items: center; justify-content: flex-start; gap: 24px; color: var(--ink); background: rgba(255, 255, 255, .42); border: 1px solid rgba(255, 255, 255, .72); border-radius: 26px; box-shadow: 0 12px 30px rgba(0, 0, 0, .08), inset 0 1px 0 rgba(255, 255, 255, .62); backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%); position: relative; z-index: 3; }
 .nav-content { width: 100%; display: flex; align-items: center; gap: 24px; }
 .page-content { min-height: 100%; }
 .animated-content { opacity: var(--ac-opacity); transform: translate3d(var(--ac-x), var(--ac-y), 0) scale(var(--ac-scale)) rotate(var(--ac-rotate)); filter: blur(var(--ac-blur)); }
@@ -74,7 +74,7 @@ a { color: inherit; text-decoration: none; }
 @keyframes cloud-float { 0% { transform: translate3d(-10%, 5%, 0) scale(1); } 50% { transform: translate3d(4%, -4%, 0) scale(1.08); } 100% { transform: translate3d(10%, 3%, 0) scale(1.02); } }
 .coverage-chip { border: 1px solid var(--line); padding: 5px 12px; border-radius: 999px; font-size: 11px; line-height: 1.2; color: var(--pencil); letter-spacing: .04em; text-transform: uppercase; background: rgba(242, 250, 255, .64); }
 .progress-wrap { position: relative; z-index: 2; padding: 8px 0; background: transparent; }
-.progress { max-width: 1200px; width: calc(100% - 64px); height: 52px; margin: auto; display: flex; align-items: center; justify-content: center; gap: 24px; }
+.progress { max-width: 1152px; width: calc(100% - 64px); height: 52px; margin: auto; display: flex; align-items: center; justify-content: center; gap: 24px; }
 .workflow-pagination { width: max-content; min-width: 0; margin: 0 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 .workflow-pagination-pages { display: flex; align-items: center; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .workflow-pagination-link { display: inline-flex; align-items: center; justify-content: center; color: var(--ink); font-size: var(--type-caption); transition: color .18s ease, background .18s ease, transform .18s ease; }
@@ -107,7 +107,7 @@ a { color: inherit; text-decoration: none; }
 .progress-step.active .progress-number { background: var(--rose); border-color: var(--rose); color: white; }
 main { flex: 1; position: relative; z-index: 1; }
 main::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: rgba(239, 248, 255, .06); }
-.page-width { max-width: 1200px; width: calc(100% - 48px); margin: 0 auto; }
+.page-width { max-width: 1152px; width: calc(100% - 48px); margin: 0 auto; }
 .hero { min-height: 76vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 72px 0 76px; }
 .eyebrow, .kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .13em; color: var(--pencil); }
 .eyebrow { display: inline-flex; align-items: center; color: #082f52; font-weight: 700; text-shadow: 0 1px 0 rgba(255,255,255,.55); }
@@ -598,8 +598,10 @@ kbd { color: rgba(15, 41, 66, .7); border-color: rgba(15, 41, 66, .15); backgrou
 
 /* Pairwise Scanner Animation */
 .scanner-container {
-  max-width: 680px;
-  margin: 30px auto;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 20px auto 36px;
   padding: 36px 32px;
   border-radius: 20px;
   background: rgba(255, 255, 255, .72);
@@ -608,6 +610,11 @@ kbd { color: rgba(15, 41, 66, .7); border-color: rgba(15, 41, 66, .15); backgrou
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   text-align: center;
+}
+.scanner-orb-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
 }
 .scanner-badge-row {
   display: flex;
@@ -1496,6 +1503,35 @@ kbd { color: rgba(15, 41, 66, .7); border-color: rgba(15, 41, 66, .15); backgrou
 }
 
 /* Gauge and Metrics */
+.metrics-orb-gauge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  width: 100%;
+  padding: 4px 6px 14px;
+  border-bottom: 1px solid rgba(15, 41, 66, 0.08);
+  margin-bottom: 14px;
+}
+.network-orb-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.network-orb-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  text-align: center;
+}
+.metrics-gauge-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
 .metrics-gauge-container {
   display: flex;
   flex-direction: column;
@@ -1510,7 +1546,7 @@ kbd { color: rgba(15, 41, 66, .7); border-color: rgba(15, 41, 66, .15); backgrou
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  margin-top: -6px;
+  margin-top: 4px;
 }
 .gauge-title {
   font-size: 11px;
@@ -1556,8 +1592,28 @@ kbd { color: rgba(15, 41, 66, .7); border-color: rgba(15, 41, 66, .15); backgrou
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 200px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 41, 66, 0.2) transparent;
+}
+.node-pairs-checklist::-webkit-scrollbar {
+  width: 5px;
+}
+.node-pairs-checklist::-webkit-scrollbar-track {
+  background: transparent;
+}
+.node-pairs-checklist::-webkit-scrollbar-thumb {
+  background: rgba(15, 41, 66, 0.2);
+  border-radius: 999px;
+}
+.node-pairs-checklist::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 41, 66, 0.35);
+}
+.node-pairs-checklist::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .node-pair-item {
   display: flex;

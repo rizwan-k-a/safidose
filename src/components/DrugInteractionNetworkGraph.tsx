@@ -3,6 +3,7 @@ import { MousePointerClick } from 'lucide-react';
 import { Gauge, gaugeClasses } from '@mui/x-charts/Gauge';
 import { LineChart } from '@mui/x-charts/LineChart';
 import { ChartsReferenceLine } from '@mui/x-charts/ChartsReferenceLine';
+import AgenticBall from './AgenticBall.tsx';
 import type { Medicine } from '../types.ts';
 import {
   buildNetworkGraphData,
@@ -43,10 +44,10 @@ const THERAPEUTIC_CLASSES: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, { stroke: string; fill: string; text: string }> = {
-  green: { stroke: '#16a34a', fill: 'rgba(34, 197, 94, 0.12)', text: '#15803d' },
-  orange: { stroke: '#ea580c', fill: 'rgba(249, 115, 22, 0.12)', text: '#c2410c' },
-  red: { stroke: '#dc2626', fill: 'rgba(239, 68, 68, 0.12)', text: '#b91c1c' },
-  neutral: { stroke: 'rgba(15, 41, 66, 0.22)', fill: 'rgba(255, 255, 255, 0.5)', text: '#64839c' },
+  green: { stroke: '#0284C7', fill: 'rgba(2, 132, 199, 0.12)', text: '#0284C7' },
+  orange: { stroke: '#D97706', fill: 'rgba(217, 119, 6, 0.12)', text: '#D97706' },
+  red: { stroke: '#EA580C', fill: 'rgba(234, 88, 12, 0.12)', text: '#EA580C' },
+  neutral: { stroke: '#94A3B8', fill: 'rgba(148, 163, 184, 0.12)', text: '#64748B' },
 };
 
 // Smooth count-up animated number component (0 -> target over 700ms with cubic easing)
@@ -110,10 +111,16 @@ export default function DrugInteractionNetworkGraph({
 
   // Classified pairs count: 7 out of 21 at baseline, increases with dose
   const classifiedCount = stats.greenOutcomes + stats.orangeOutcomes + stats.redOutcomes;
-  const targetGaugeScore = Math.min(100, Math.round((classifiedCount / stats.possiblePairs) * 100 + (dose - 1) * 6));
+  const targetGaugeScore = Math.min(99, Math.round((classifiedCount / stats.possiblePairs) * 100 + (dose - 1) * 7.5));
 
-  // Dynamic Gauge Color based on dosage escalation
-  const gaugeColor = dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#0D9488';
+  // Dynamic severity & colors driving both AgenticBall and Gauge
+  // score < 35: Calm sky-blue (#0284C7, hue 200)
+  // score 35-69: Blue-green (#0D9488, hue 174)
+  // score >= 70: Orangish-red (#EA580C, hue 16)
+  const networkScore = gaugeAnimatedScore;
+  const orbHue = networkScore >= 70 ? 16 : networkScore >= 35 ? 174 : 200;
+  const gaugeColor = networkScore >= 70 ? '#EA580C' : networkScore >= 35 ? '#0D9488' : '#0284C7';
+  const severityLabel = networkScore >= 70 ? 'Immediate check' : networkScore >= 35 ? 'Moderate review' : 'Baseline signal';
 
   // Smooth Gauge Animation
   useEffect(() => {
@@ -553,19 +560,19 @@ export default function DrugInteractionNetworkGraph({
           {/* Graph Legend */}
           <div className="network-legend">
             <div className="legend-item">
-              <span className="legend-line" style={{ background: '#16a34a' }} />
-              <span>Green: No interaction ({stats.greenOutcomes})</span>
+              <span className="legend-line" style={{ background: '#0284C7' }} />
+              <span>Safe: No interaction ({stats.greenOutcomes})</span>
             </div>
             <div className="legend-item">
-              <span className="legend-line" style={{ background: '#ea580c' }} />
+              <span className="legend-line" style={{ background: '#D97706' }} />
               <span>Orange: Caution ({stats.orangeOutcomes})</span>
             </div>
             <div className="legend-item">
-              <span className="legend-line" style={{ background: '#dc2626' }} />
+              <span className="legend-line" style={{ background: '#EA580C' }} />
               <span>Red: High risk ({stats.redOutcomes})</span>
             </div>
             <div className="legend-item">
-              <span className="legend-line legend-dashed" style={{ borderColor: '#94a3b8' }} />
+              <span className="legend-line legend-dashed" style={{ borderColor: '#94A3B8' }} />
               <span>Unclassified ({stats.otherPairs})</span>
             </div>
           </div>
@@ -573,41 +580,53 @@ export default function DrugInteractionNetworkGraph({
 
         {/* Right Column: Statistics Panel with Gauge, Dosage Demonstrator, & Inspector */}
         <div className="network-sidebar">
-          {/* 1. Statistics Panel (Calculated Metrics + Semi-Circular Gauge) */}
+          {/* 1. Statistics Panel (Calculated Metrics + Semi-Circular Gauge & Live AgenticBall) */}
           <section className="network-stats-panel" aria-label="Network analysis metrics">
             <h3 className="sidebar-section-title">Analysis Network Metrics</h3>
 
-            {/* Sleek Semi-Circular MUI X Gauge */}
-            <div className="metrics-gauge-container">
-              <Gauge
-                width={180}
-                height={105}
-                value={gaugeAnimatedScore}
-                startAngle={-90}
-                endAngle={90}
-                cornerRadius="50%"
-                text={({ value }) => `${value}%`}
-                sx={{
-                  [`& .${gaugeClasses.valueArc}`]: {
-                    fill: gaugeColor,
-                    transition: 'fill 0.4s ease',
-                  },
-                  [`& .${gaugeClasses.referenceArc}`]: {
-                    fill: 'rgba(15, 41, 66, 0.08)',
-                  },
-                  [`& .${gaugeClasses.valueText}`]: {
-                    fontSize: 22,
-                    fontWeight: 700,
-                    fill: '#0F2942',
-                    fontFamily: 'inherit',
-                  },
-                }}
-              />
-              <div className="gauge-label-wrap">
-                <span className="gauge-title">Classified Signal Ratio</span>
-                <span className="gauge-ratio">
-                  {gaugeAnimatedScore}% · {classifiedCount} of 21 pairs
+            {/* Sleek Semi-Circular MUI X Gauge with Persistent 88x88 AgenticBall */}
+            <div className="metrics-orb-gauge-row">
+              <div className="network-orb-container">
+                <div className="agentic-ball-frame" style={{ width: '96px', height: '96px' }}>
+                  <AgenticBall size={88} hue={orbHue} swirl={doseEscalated ? 0.22 : 0.38} complexity={doseEscalated ? 7 : 5} />
+                </div>
+                <span className="network-orb-label" style={{ color: gaugeColor }}>
+                  {severityLabel}
                 </span>
+              </div>
+
+              <div className="metrics-gauge-col">
+                <Gauge
+                  width={160}
+                  height={95}
+                  value={gaugeAnimatedScore}
+                  startAngle={-90}
+                  endAngle={90}
+                  cornerRadius="50%"
+                  text={({ value }) => `${value}%`}
+                  sx={{
+                    [`& .${gaugeClasses.valueArc}`]: {
+                      fill: gaugeColor,
+                      transition: 'fill 0.4s ease',
+                    },
+                    [`& .${gaugeClasses.referenceArc}`]: {
+                      fill: 'rgba(15, 41, 66, 0.08)',
+                    },
+                    [`& .${gaugeClasses.valueText}`]: {
+                      fontSize: 20,
+                      fontWeight: 700,
+                      fill: '#0F2942',
+                      fontFamily: 'inherit',
+                      transform: 'translate(0px, -12px)',
+                    },
+                  }}
+                />
+                <div className="gauge-label-wrap">
+                  <span className="gauge-title">Classified Signal Ratio</span>
+                  <span className="gauge-ratio">
+                    {gaugeAnimatedScore}% · {classifiedCount} of {stats.possiblePairs} pairs
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -699,14 +718,14 @@ export default function DrugInteractionNetworkGraph({
               <svg style={{ height: 0, width: 0, position: 'absolute' }}>
                 <defs>
                   <linearGradient id="safeMarginGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.38" />
-                    <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.04" />
+                    <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.4" />
+                    <stop offset="100%" stopColor="#0284C7" stopOpacity="0.04" />
                   </linearGradient>
                 </defs>
               </svg>
 
               <LineChart
-                height={190}
+                height={185}
                 xAxis={[
                   {
                     data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -727,7 +746,7 @@ export default function DrugInteractionNetworkGraph({
                     data: [5, 8, 3, 7, 2, 9, 4, 6, 1, 5, 3],
                     curve: 'catmullRom',
                     area: true,
-                    color: '#3B82F6',
+                    color: '#0284C7',
                     highlightScope: { highlight: 'series', fade: 'global' },
                   },
                   {
@@ -735,7 +754,7 @@ export default function DrugInteractionNetworkGraph({
                     label: 'Caution Escalation',
                     data: [2, 5.5, 2, 8.5, 1.5, 5, 1, 4, 3, 8, 2],
                     curve: 'catmullRom',
-                    color: '#F59E0B',
+                    color: '#D97706',
                     highlightScope: { highlight: 'series', fade: 'global' },
                   },
                   {
@@ -743,7 +762,7 @@ export default function DrugInteractionNetworkGraph({
                     label: 'High-Risk Signal',
                     data: [8, 2, 5, 1, 7, 3, 9, 2, 6, 3, 7],
                     curve: 'catmullRom',
-                    color: '#EF4444',
+                    color: '#DC2626',
                     highlightScope: { highlight: 'series', fade: 'global' },
                   },
                 ]}
@@ -774,105 +793,12 @@ export default function DrugInteractionNetworkGraph({
                   x={dose}
                   label={`Active: ${dose}x`}
                   lineStyle={{
-                    stroke: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
+                    stroke: dose >= 6 ? '#DC2626' : dose > 1 ? '#D97706' : '#0284C7',
                     strokeDasharray: '3 3',
                     strokeWidth: 2,
                   }}
                   labelStyle={{
-                    fill: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
-                    fontSize: 9.5,
-                    fontWeight: 700,
-                  }}
-                />
-              </LineChart>
-            </div>
-
-            {/* Interactive Responsive Spline LineChart (1 to 10 units) */}
-            <div className="dosage-chart-container" style={{ width: '100%', marginTop: '8px' }}>
-              <svg style={{ height: 0, width: 0, position: 'absolute' }}>
-                <defs>
-                  <linearGradient id="safeMarginGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.38" />
-                    <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.04" />
-                  </linearGradient>
-                </defs>
-              </svg>
-
-              <LineChart
-                height={190}
-                xAxis={[
-                  {
-                    data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-                    scaleType: 'point',
-                    tickLabelStyle: { fill: '#0F2942', fontSize: 9.5, fontWeight: 500 },
-                  },
-                ]}
-                yAxis={[
-                  {
-                    tickLabelStyle: { fill: '#64839c', fontSize: 9 },
-                  },
-                ]}
-                grid={{ horizontal: true, vertical: false }}
-                series={[
-                  {
-                    id: 'safe-margin',
-                    label: 'Safe Margin',
-                    data: [5, 8, 3, 7, 2, 9, 4, 6, 1, 5, 3],
-                    curve: 'catmullRom',
-                    area: true,
-                    color: '#3B82F6',
-                    highlightScope: { highlight: 'series', fade: 'global' },
-                  },
-                  {
-                    id: 'caution-escalation',
-                    label: 'Caution Escalation',
-                    data: [2, 5.5, 2, 8.5, 1.5, 5, 1, 4, 3, 8, 2],
-                    curve: 'catmullRom',
-                    color: '#F59E0B',
-                    highlightScope: { highlight: 'series', fade: 'global' },
-                  },
-                  {
-                    id: 'high-risk-signal',
-                    label: 'High-Risk Signal',
-                    data: [8, 2, 5, 1, 7, 3, 9, 2, 6, 3, 7],
-                    curve: 'catmullRom',
-                    color: '#EF4444',
-                    highlightScope: { highlight: 'series', fade: 'global' },
-                  },
-                ]}
-                experimentalFeatures={{ enablePositionBasedPointerInteraction: true }}
-                margin={{ top: 18, right: 10, bottom: 22, left: 24 }}
-                slotProps={{
-                  legend: {
-                    position: { vertical: 'top', horizontal: 'center' },
-                  },
-                }}
-                sx={{
-                  '& .MuiChartsAxis-line': {
-                    stroke: 'rgba(15, 41, 66, 0.15)',
-                  },
-                  '& .MuiChartsAxis-tick': {
-                    stroke: 'rgba(15, 41, 66, 0.2)',
-                  },
-                  '& .MuiChartsGrid-line': {
-                    stroke: 'rgba(15, 41, 66, 0.08)',
-                    strokeDasharray: '3 3',
-                  },
-                  '& .MuiAreaElement-series-safe-margin': {
-                    fill: 'url(#safeMarginGrad)',
-                  },
-                }}
-              >
-                <ChartsReferenceLine
-                  x={dose}
-                  label={`Active: ${dose}x`}
-                  lineStyle={{
-                    stroke: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
-                    strokeDasharray: '3 3',
-                    strokeWidth: 2,
-                  }}
-                  labelStyle={{
-                    fill: dose >= 5 ? '#DC2626' : dose > 1 ? '#EA580C' : '#3B82F6',
+                    fill: dose >= 6 ? '#DC2626' : dose > 1 ? '#D97706' : '#0284C7',
                     fontSize: 9.5,
                     fontWeight: 700,
                   }}
