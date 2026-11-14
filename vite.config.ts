@@ -90,6 +90,9 @@ export default defineConfig({
       configureServer(server) {
         server.middlewares.use(apiMiddleware() as never);
       },
+      configurePreviewServer(server) {
+        server.middlewares.use(apiMiddleware() as never);
+      },
     },
   ],
   resolve: {
