@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:frontend": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && esbuild server.ts --bundle --platform=node --format=esm --outfile=server.mjs",
+    "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
     "data:import": "node scripts/import-real-sources.mjs",
