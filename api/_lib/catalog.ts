@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Interaction, Medicine } from '../../src/types.ts';
+import { medicines as demoMedicines } from '../../src/data/medicines.ts';
 
 type ImportedMedicine = {
   id: string;
@@ -69,7 +70,8 @@ export function getCatalogMedicines() {
 }
 
 export function getCatalogMedicine(id: string) {
-  return getCatalogMedicines().find((medicine) => medicine.id === id);
+  return getCatalogMedicines().find((medicine) => medicine.id === id)
+    || demoMedicines.find((medicine) => medicine.id === id);
 }
 
 export function searchCatalog(query: string) {

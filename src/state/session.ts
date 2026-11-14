@@ -8,6 +8,7 @@ export type WorkflowState = {
   medicineIds: string[];
   quantities?: Record<string, number>;
   directions?: Record<string, MedicationDirection>;
+  demoScenarioId?: string | null;
 };
 
 function isPatient(value: unknown): value is Patient {
@@ -60,6 +61,7 @@ export function readWorkflow(): WorkflowState {
         : [],
       ...(validQuantities && Object.keys(validQuantities).length ? { quantities: validQuantities } : {}),
       ...(validDirections && Object.keys(validDirections).length ? { directions: validDirections } : {}),
+      ...(typeof candidate.demoScenarioId === 'string' && candidate.demoScenarioId ? { demoScenarioId: candidate.demoScenarioId } : {}),
     };
   } catch {
     return { patient: null, medicineIds: [] };

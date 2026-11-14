@@ -11,7 +11,9 @@ export type MagneticDockItem = {
 };
 
 export default function MagneticDock({ items }: { items: MagneticDockItem[] }) {
-  const [activeId, setActiveId] = useState(items.find((item) => item.isActive)?.id ?? '');
+  const activeItem = items.find((item) => item.isActive);
+  const [internalActiveId, setInternalActiveId] = useState(activeItem?.id ?? '');
+  const activeId = activeItem ? activeItem.id : internalActiveId;
   const dockRef = useRef<HTMLDivElement>(null);
 
   function moveItem(event: React.PointerEvent<HTMLButtonElement>) {
@@ -38,7 +40,7 @@ export default function MagneticDock({ items }: { items: MagneticDockItem[] }) {
           aria-current={activeId === item.id ? 'page' : undefined}
           onPointerMove={moveItem}
           onPointerLeave={resetItem}
-          onClick={() => { setActiveId(item.id); item.onSelect?.(); }}
+          onClick={() => { setInternalActiveId(item.id); item.onSelect?.(); }}
         >
           <span className="magnetic-dock-label">{item.label}</span>
           {item.badge ? <span className="magnetic-dock-badge">{item.badge}</span> : null}

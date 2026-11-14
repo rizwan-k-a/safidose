@@ -1,8 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { analysePrescriptionApi, getGeminiExplanationApi, getMedicineApi, searchMedicinesApi } from './api/client';
 import { readWorkflow, writeWorkflow } from './state/session';
 import { findDuplicateIngredients } from './data/duplicateIngredients';
+import {
+  demonstrationScenarios,
+  evaluateDemonstrationScenario,
+  getDemonstrationScenario,
+  checkDoseWarning,
+  type DoseWarningState,
+} from './data/demonstrationScenarios';
+import { medicines as demoMedicines } from './data/medicines';
+import { getNetworkMedicines } from './data/networkGraphData';
+import DrugInteractionNetworkGraph from './components/DrugInteractionNetworkGraph';
 import type { Interaction, MedicationDirection, Medicine, Patient, Step } from './types';
 import BionisDashboardDemo from './components/watermelon/bionis-dashboard/demo';
 import CloudShader from './components/CloudShader';
@@ -63,7 +73,12 @@ function Layout({ children, activeStep }: { children: React.ReactNode; activeSte
   const location = useLocation();
   const dockItems = [
     { id: 'home', label: 'Home', isActive: location.pathname === '/', onSelect: () => navigate('/') },
-    { id: 'prescription', label: 'Prescription', isActive: location.pathname === '/prescription', onSelect: () => navigate('/prescription') },
+    {
+      id: 'prescription',
+      label: 'Prescription',
+      isActive: location.pathname === '/prescription' || location.pathname === '/results' || location.pathname === '/patient',
+      onSelect: () => navigate('/prescription'),
+    },
     { id: 'how-it-works', label: 'How it works', onSelect: () => {
       if (location.pathname === '/') {
         document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -185,6 +200,102 @@ function MedicineRow({ medicine, quantity, direction, onQuantityChange, onDirect
   );
 }
 
+function PairwiseScanner({
+  pairs,
+  onComplete,
+}: {
+  pairs: Array<[Medicine, Medicine]>;
+  onComplete: () => void;
+}) {
+  const [currentPairIndex, setCurrentPairIndex] = useState(0);
+  const [completedPairs, setCompletedPairs] = useState<number[]>([]);
+  const total = Math.max(1, pairs.length);
+
+  useEffect(() => {
+    let pairIdx = 0;
+    const intervalMs = Math.max(180, Math.min(420, Math.floor(1400 / total)));
+    const timer = setInterval(() => {
+      pairIdx += 1;
+      if (pairIdx < total) {
+        setCurrentPairIndex(pairIdx);
+        setCompletedPairs((prev) => [...prev, pairIdx - 1]);
+      } else {
+        setCompletedPairs((prev) => [...prev, pairIdx - 1]);
+        clearInterval(timer);
+        setTimeout(onComplete, 240);
+      }
+    }, intervalMs);
+
+    return () => clearInterval(timer);
+  }, [pairs, total, onComplete]);
+
+  const activePair = pairs[currentPairIndex] || pairs[0];
+  const progressPercent = Math.min(100, Math.round(((completedPairs.length + 1) / total) * 100));
+
+  return (
+    <div className="scanner-container" role="status" aria-live="polite">
+      <div className="scanner-badge-row">
+        <span className="scanner-live-pill">
+          <span className="scanner-live-dot" />
+          Active Pairwise Scan
+        </span>
+      </div>
+      <h2 className="scanner-title">Analysing medicine relationships</h2>
+      <p className="scanner-subtitle">
+        Evaluating {total} unique medicine pair{total > 1 ? 's' : ''} across reference evidence…
+      </p>
+
+      <div className="scanner-progress-track">
+        <div className="scanner-progress-fill" style={{ width: `${progressPercent}%` }} />
+      </div>
+
+      {activePair && (
+        <div className="scanner-active-card">
+          <div className="scanner-step-label">
+            Checking Pair {currentPairIndex + 1} of {total}
+          </div>
+          <div className="scanner-pair-display">
+            <span>{activePair[0].genericName}</span>
+            <div className="scanner-beam" aria-hidden="true" />
+            <em>×</em>
+            <div className="scanner-beam" aria-hidden="true" />
+            <span>{activePair[1].genericName}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="scanner-history-list">
+        {pairs.slice(0, 6).map((pair, idx) => {
+          const isDone = completedPairs.includes(idx);
+          const isCurrent = currentPairIndex === idx;
+          return (
+            <div key={`${pair[0].id}-${pair[1].id}`} className={`scanner-history-item ${isDone ? 'done' : ''}`}>
+              <span>
+                {pair[0].genericName} × {pair[1].genericName}
+              </span>
+              <span>
+                {isDone ? (
+                  <span className="scanner-check-icon">✓ Evaluated</span>
+                ) : isCurrent ? (
+                  <span style={{ color: '#0ea5e9' }}>Scanning…</span>
+                ) : (
+                  <span style={{ color: 'var(--muted)' }}>Queued</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+        {pairs.length > 6 && (
+          <div className="scanner-history-item done">
+            <span>+ {pairs.length - 6} additional unique pairs in prescription</span>
+            <span className="scanner-check-icon">✓ Evaluated</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PrescriptionPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -195,7 +306,9 @@ function PrescriptionPage() {
   const [directions, setDirections] = useState<Record<string, MedicationDirection>>({});
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
-  const [addingMedicineId, setAddingMedicineId] = useState('');
+  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(readWorkflow().demoScenarioId ?? null);
+  const [recentlyAddedId, setRecentlyAddedId] = useState('');
+
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -206,44 +319,87 @@ function PrescriptionPage() {
     window.addEventListener('keydown', focusSearch);
     return () => window.removeEventListener('keydown', focusSearch);
   }, []);
+
   useEffect(() => {
     const saved = readWorkflow();
     setQuantities(saved.quantities ?? {});
     setDirections(saved.directions ?? {});
+    setActiveScenarioId(saved.demoScenarioId ?? null);
     Promise.all(saved.medicineIds.map((id) => getMedicineApi(id).then(({ data }) => data).catch(() => null)))
       .then((items) => setSelected(items.filter((item): item is Medicine => item !== null)));
   }, []);
+
   useEffect(() => {
     if (!showResults) return;
     setIsSearching(true);
     setSearchError('');
-    searchMedicinesApi(query).then(({ data }) => setMatches(data)).catch((error: Error) => setSearchError(error.message)).finally(() => setIsSearching(false));
+    searchMedicinesApi(query)
+      .then(({ data }) => setMatches(data))
+      .catch((error: Error) => setSearchError(error.message))
+      .finally(() => setIsSearching(false));
   }, [query, showResults]);
+
   useEffect(() => {
     writeWorkflow({
       patient: readWorkflow().patient,
       medicineIds: selected.map((item) => item.id),
       quantities: Object.fromEntries(selected.map((item) => [item.id, quantities[item.id] ?? 1])),
-      directions: Object.fromEntries(selected.map((item) => [item.id, directions[item.id] ?? { tabletsPerDose: quantities[item.id] ?? 1, dosesPerDay: 1, beforeFood: false, afterFood: false }])),
+      directions: Object.fromEntries(
+        selected.map((item) => [
+          item.id,
+          directions[item.id] ?? { tabletsPerDose: quantities[item.id] ?? 1, dosesPerDay: 1, beforeFood: false, afterFood: false },
+        ]),
+      ),
+      demoScenarioId: activeScenarioId,
     });
-  }, [directions, quantities, selected]);
-  async function addMedicine(medicine: Medicine) {
+  }, [directions, quantities, selected, activeScenarioId]);
+
+  function selectScenario(scenarioId: string) {
+    const scenario = getDemonstrationScenario(scenarioId);
+    if (!scenario) return;
+    setActiveScenarioId(scenarioId);
+    const meds = scenario.medicineIds.map((id) => demoMedicines.find((m) => m.id === id)!).filter(Boolean);
+    setSelected(meds);
+    setQuantities(
+      Object.fromEntries(scenario.medicineIds.map((id) => [id, scenario.initialDirections[id]?.tabletsPerDose ?? 1])),
+    );
+    setDirections(scenario.initialDirections);
+  }
+
+  function loadNetworkShowcase() {
+    setActiveScenarioId('network-showcase-7');
+    const meds = getNetworkMedicines();
+    setSelected(meds);
+    setQuantities(Object.fromEntries(meds.map((m) => [m.id, 1])));
+    setDirections(
+      Object.fromEntries(
+        meds.map((m) => [m.id, { tabletsPerDose: 1, dosesPerDay: 1, beforeFood: false, afterFood: false }]),
+      ),
+    );
+  }
+
+  function clearToStandardMode() {
+    setActiveScenarioId(null);
+    setSelected([]);
+    setQuantities({});
+    setDirections({});
+  }
+
+  function addMedicine(medicine: Medicine) {
     if (!selected.some((item) => item.id === medicine.id)) {
-      setAddingMedicineId(medicine.id);
-      try {
-        const [{ data }] = await Promise.all([getMedicineApi(medicine.id), wait(2000)]);
-        setSelected((current) => current.some((item) => item.id === data.id) ? current : [...current, data]);
-        setQuantities((current) => ({ ...current, [data.id]: current[data.id] ?? 1 }));
-        setDirections((current) => ({ ...current, [data.id]: current[data.id] ?? { tabletsPerDose: 1, dosesPerDay: 1, beforeFood: false, afterFood: false } }));
-      } catch (error) {
-        setSearchError(error instanceof Error ? error.message : 'The medicine could not be loaded.');
-      } finally {
-        setAddingMedicineId('');
-      }
+      setRecentlyAddedId(medicine.id);
+      setSelected((current) => (current.some((item) => item.id === medicine.id) ? current : [...current, medicine]));
+      setQuantities((current) => ({ ...current, [medicine.id]: current[medicine.id] ?? 1 }));
+      setDirections((current) => ({
+        ...current,
+        [medicine.id]: current[medicine.id] ?? { tabletsPerDose: 1, dosesPerDay: 1, beforeFood: false, afterFood: false },
+      }));
+      setTimeout(() => setRecentlyAddedId(''), 350);
     }
     setQuery('');
     setShowResults(false);
   }
+
   return (
     <Layout activeStep="prescription">
       <section className="workspace page-width">
@@ -251,25 +407,288 @@ function PrescriptionPage() {
           <div>
             <p className="kicker">Step 02 / Prescription builder</p>
             <h1>Make the list<br /><em>make sense.</em></h1>
-            <p className="lede">Search imported Indian product records and add every medicine you want to review together.</p>
+            <p className="lede">Search reference records or load controlled demonstration scenarios for your review.</p>
           </div>
           <div className="workspace-meta">
             <div className="step-tracker" aria-label="Prescription workflow"><span>01 Context</span><i>→</i><strong>02 Build list</strong><i>→</i><span>03 Evidence</span></div>
             <span className="coverage-chip">253,973 imported products</span>
           </div>
         </div>
+
+        {/* Controlled Demonstration Scenarios Selector */}
+        <div className="demo-scenarios-bar" aria-label="MCA Demonstration Scenarios">
+          <div className="demo-scenarios-head">
+            <div className="demo-scenarios-title">
+              <span className="demo-pill-badge">Demonstration Scenarios</span>
+              <span>Controlled Presentation Modes (7 Scenarios + Dose Rule)</span>
+            </div>
+            {activeScenarioId && (
+              <button
+                type="button"
+                className="demo-reset-button"
+                onClick={clearToStandardMode}
+              >
+                Clear / Standard Search
+              </button>
+            )}
+          </div>
+
+          <div className="demo-scenarios-groups">
+            {/* Lower-concern */}
+            <div className="demo-scenarios-row">
+              <span className="demo-row-label">🟢 Lower-concern:</span>
+              <div className="demo-pill-list">
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-green-1' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-green-1')}
+                >
+                  <span className="demo-dot demo-dot-green" />
+                  01. Paracetamol & Cetirizine
+                </button>
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-green-2' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-green-2')}
+                >
+                  <span className="demo-dot demo-dot-green" />
+                  02. Amoxicillin & Cetirizine
+                </button>
+              </div>
+            </div>
+
+            {/* Caution */}
+            <div className="demo-scenarios-row">
+              <span className="demo-row-label">🟠 Caution:</span>
+              <div className="demo-pill-list">
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-orange-1' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-orange-1')}
+                >
+                  <span className="demo-dot demo-dot-orange" />
+                  03. Lisinopril & Ibuprofen
+                </button>
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-orange-2' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-orange-2')}
+                >
+                  <span className="demo-dot demo-dot-orange" />
+                  04. Amlodipine & Simvastatin
+                </button>
+              </div>
+            </div>
+
+            {/* High-risk */}
+            <div className="demo-scenarios-row">
+              <span className="demo-row-label">🔴 High-risk:</span>
+              <div className="demo-pill-list">
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-red-1' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-red-1')}
+                >
+                  <span className="demo-dot demo-dot-red" />
+                  05. Warfarin & Aspirin
+                </button>
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-red-2' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-red-2')}
+                >
+                  <span className="demo-dot demo-dot-red" />
+                  06. Warfarin & Ibuprofen
+                </button>
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-red-3' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-red-3')}
+                >
+                  <span className="demo-dot demo-dot-red" />
+                  07. Tramadol & Sertraline
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive Demos */}
+            <div className="demo-scenarios-row">
+              <span className="demo-row-label">⚡ Interactive Demos:</span>
+              <div className="demo-pill-list">
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'demo-dose-increase' ? 'active' : ''}`}
+                  onClick={() => selectScenario('demo-dose-increase')}
+                >
+                  <span className="demo-dot demo-dot-dose" />
+                  08. Paracetamol Dose Escalation
+                </button>
+                <button
+                  type="button"
+                  className={`demo-scenario-btn ${activeScenarioId === 'network-showcase-7' ? 'active' : ''}`}
+                  onClick={loadNetworkShowcase}
+                  style={{ fontWeight: 600, borderColor: '#0ea5e9' }}
+                >
+                  <span className="demo-dot" style={{ background: '#0ea5e9' }} />
+                  🕸️ 7-Drug Network Showcase (21 Pairs)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {activeScenarioId === 'demo-dose-increase' && (
+            <div className="dose-rule-banner">
+              <span className="demo-dot demo-dot-dose" style={{ marginTop: '5px' }} />
+              <div>
+                <strong>Dose Increase Demonstration Rule Active</strong>
+                <span>
+                  Paracetamol initial dosage is 1 unit/dose (baseline: no interaction). Use the <strong>+</strong> button below to increase Paracetamol to 2+ units/dose to trigger the illustrative dose warning!
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="builder-grid">
           <div className="search-panel">
             <label className="search-label" htmlFor="medicine-search">Find a medicine</label>
-            <div className="search-box"><span>⌕</span><input id="medicine-search" value={query} onFocus={() => setShowResults(true)} onChange={(event) => { setQuery(event.target.value); setShowResults(true); }} placeholder="Generic, brand, or ingredient" /><kbd>Ctrl K</kbd></div>
-            {addingMedicineId && <div className="add-loader"><Loader label="Adding medicine" /></div>}
-            {showResults && !addingMedicineId && <div className="search-results">{isSearching ? <div className="empty-state">Searching the Safidose reference service…</div> : searchError ? <div className="empty-state error-state">{searchError}</div> : matches.length ? matches.map((medicine) => {
-              const isSelected = selected.some((item) => item.id === medicine.id);
-              return <button className="search-result" key={medicine.id} onClick={() => void addMedicine(medicine)} disabled={isSelected}><span className="medicine-icon medicine-form-icon" aria-hidden="true">{medicineFormIcon(medicine)}</span><span><strong>{medicine.genericName}</strong><small>{medicine.ingredients.join(' + ')} · {medicine.dosageForm ?? medicine.category}</small></span><span className={`result-action ${isSelected ? 'added' : ''}`}>{isSelected ? 'Added' : '+ Add'}</span></button>;
-            }) : <div className="empty-state">No reference medicine matches “{query}”.</div>}</div>}
-            <div className="search-hint"><span className="status-dot" /> Search uses imported source records. Fuzzy matches still require identity review.</div>
+            <div className="search-box">
+              <span>⌕</span>
+              <input
+                id="medicine-search"
+                value={query}
+                onFocus={() => setShowResults(true)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setShowResults(true);
+                }}
+                placeholder="Generic, brand, or ingredient"
+              />
+              <kbd>Ctrl K</kbd>
+            </div>
+
+            {showResults && (
+              <div className="search-results">
+                {isSearching ? (
+                  <div className="empty-state">Searching the Safidose reference service…</div>
+                ) : searchError ? (
+                  <div className="empty-state error-state">{searchError}</div>
+                ) : matches.length ? (
+                  matches.map((medicine) => {
+                    const isSelected = selected.some((item) => item.id === medicine.id);
+                    const isJustAdded = recentlyAddedId === medicine.id;
+                    return (
+                      <button
+                        className="search-result"
+                        key={medicine.id}
+                        onClick={() => addMedicine(medicine)}
+                        disabled={isSelected}
+                      >
+                        <span className="medicine-icon medicine-form-icon" aria-hidden="true">
+                          {medicineFormIcon(medicine)}
+                        </span>
+                        <span>
+                          <strong>{medicine.genericName}</strong>
+                          <small>
+                            {medicine.ingredients.join(' + ')} · {medicine.dosageForm ?? medicine.category}
+                          </small>
+                        </span>
+                        <span className={`result-action ${isSelected ? 'added' : ''} ${isJustAdded ? 'just-added' : ''}`}>
+                          {isSelected ? '✓ Added' : '+ Add'}
+                        </span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="empty-state">No reference medicine matches “{query}”.</div>
+                )}
+              </div>
+            )}
+            <div className="search-hint">
+              <span className="status-dot" /> Search uses imported source records. Fuzzy matches still require identity review.
+            </div>
           </div>
-          <div className="selection-panel"><div className="panel-heading"><span>Your prescription</span><strong>{selected.length} {selected.length === 1 ? 'medicine' : 'medicines'}</strong></div>{selected.length ? <AnimatedList className="medicine-list" items={selected} onItemSelect={() => undefined} animation="pop" theme="dark" width={420} maxHeight={440} radius={14} gap={8} stagger={0.05} fadeSize={56} frame showGradients displayScrollbar selectOnHover enableArrowNavigation loop={false} animateOnce={false} initialSelectedIndex={-1} renderItem={(medicine) => <MedicineRow medicine={medicine} quantity={quantities[medicine.id] ?? 1} direction={directions[medicine.id] ?? { tabletsPerDose: quantities[medicine.id] ?? 1, dosesPerDay: 1, beforeFood: false, afterFood: false }} onQuantityChange={(quantity) => setQuantities((current) => ({ ...current, [medicine.id]: quantity }))} onDirectionChange={(direction) => setDirections((current) => ({ ...current, [medicine.id]: direction }))} onRemove={() => { setSelected(selected.filter((item) => item.id !== medicine.id)); setQuantities((current) => { const next = { ...current }; delete next[medicine.id]; return next; }); setDirections((current) => { const next = { ...current }; delete next[medicine.id]; return next; }); }} />} /> : <div className="empty-selection"><span className="empty-icon">＋</span><p>Your list is empty</p><small>Add at least two medicines to begin an interaction review.</small></div>}<p className="safety-note">Enter only directions provided by your clinician or pharmacist. Safidose does not calculate a safe dose.</p><button className="button button-dark full-button" disabled={selected.length < 2 || Boolean(addingMedicineId)} onClick={() => navigate('/results')}>Analyse interactions <span>→</span></button>{selected.length === 1 && <p className="validation-message">Add at least one more medicine to analyse pairs.</p>}</div>
+
+          <div className="selection-panel">
+            <div className="panel-heading">
+              <span>Your prescription</span>
+              <strong>{selected.length} {selected.length === 1 ? 'medicine' : 'medicines'}</strong>
+            </div>
+
+            {selected.length ? (
+              <AnimatedList
+                className="medicine-list"
+                items={selected}
+                onItemSelect={() => undefined}
+                animation="pop"
+                theme="dark"
+                width={420}
+                maxHeight={440}
+                radius={14}
+                gap={8}
+                stagger={0.05}
+                fadeSize={56}
+                frame
+                showGradients
+                displayScrollbar
+                selectOnHover
+                enableArrowNavigation
+                loop={false}
+                animateOnce={false}
+                initialSelectedIndex={-1}
+                renderItem={(medicine) => (
+                  <MedicineRow
+                    medicine={medicine}
+                    quantity={quantities[medicine.id] ?? 1}
+                    direction={
+                      directions[medicine.id] ?? {
+                        tabletsPerDose: quantities[medicine.id] ?? 1,
+                        dosesPerDay: 1,
+                        beforeFood: false,
+                        afterFood: false,
+                      }
+                    }
+                    onQuantityChange={(quantity) => setQuantities((current) => ({ ...current, [medicine.id]: quantity }))}
+                    onDirectionChange={(direction) => setDirections((current) => ({ ...current, [medicine.id]: direction }))}
+                    onRemove={() => {
+                      setSelected(selected.filter((item) => item.id !== medicine.id));
+                      setQuantities((current) => {
+                        const next = { ...current };
+                        delete next[medicine.id];
+                        return next;
+                      });
+                      setDirections((current) => {
+                        const next = { ...current };
+                        delete next[medicine.id];
+                        return next;
+                      });
+                    }}
+                  />
+                )}
+              />
+            ) : (
+              <div className="empty-selection">
+                <span className="empty-icon">＋</span>
+                <p>Your list is empty</p>
+                <small>Select a demonstration scenario above or add at least two medicines to begin.</small>
+              </div>
+            )}
+
+            <p className="safety-note">
+              Enter only directions provided by your clinician or pharmacist. Safidose does not calculate a safe dose.
+            </p>
+
+            <button
+              className="button button-dark full-button"
+              disabled={selected.length < 2}
+              onClick={() => navigate('/results')}
+            >
+              Analyse interactions <span>→</span>
+            </button>
+            {selected.length === 1 && (
+              <p className="validation-message">Add at least one more medicine to analyse pairs.</p>
+            )}
+          </div>
         </div>
       </section>
     </Layout>
@@ -332,34 +751,282 @@ function ResultsPage() {
   const [selected, setSelected] = useState<Medicine[]>([]);
   const [findings, setFindings] = useState<Interaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isScanning, setIsScanning] = useState(true);
   const [error, setError] = useState('');
   const [gemini, setGemini] = useState<{ summary: string; explanations: Record<string, string> } | null>(null);
+  const [viewMode, setViewMode] = useState<'findings' | 'network'>('findings');
+  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
+  const [doseWarning, setDoseWarning] = useState<DoseWarningState | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+
   useEffect(() => {
     const saved = readWorkflow();
+    setActiveScenarioId(saved.demoScenarioId ?? null);
+    setQuantities(saved.quantities ?? {});
+    if (saved.demoScenarioId === 'network-showcase-7') {
+      setViewMode('network');
+    }
+
     Promise.all(saved.medicineIds.map((id) => getMedicineApi(id).then(({ data }) => data).catch(() => null)))
       .then((items) => {
         const valid = items.filter((item): item is Medicine => item !== null);
         setSelected(valid);
-        if (valid.length >= 2) return Promise.all([analysePrescriptionApi(valid.map((item) => item.id)), wait(2200)]).then(([{ data }]) => {
-          setFindings(data);
-          void getGeminiExplanationApi(data).then((explanation) => {
-            setGemini({
-              summary: explanation.data.summary,
-              explanations: Object.fromEntries(explanation.data.explanations.map((item) => [item.findingId, item.text])),
+
+        if (valid.length >= 2) {
+          // If in demonstration scenario mode
+          if (saved.demoScenarioId && saved.demoScenarioId !== 'network-showcase-7') {
+            const result = evaluateDemonstrationScenario(
+              saved.demoScenarioId,
+              valid,
+              saved.quantities ?? {},
+              saved.directions ?? {},
+            );
+            setFindings(result.findings);
+            setDoseWarning(result.doseWarning);
+            setIsLoading(false);
+            return undefined;
+          }
+
+          // Otherwise, real source-backed DDInter analysis
+          return analysePrescriptionApi(valid.map((item) => item.id))
+            .then(({ data }) => {
+              setFindings(data);
+              setIsLoading(false);
+              void getGeminiExplanationApi(data)
+                .then((explanation) => {
+                  setGemini({
+                    summary: explanation.data.summary,
+                    explanations: Object.fromEntries(explanation.data.explanations.map((item) => [item.findingId, item.text])),
+                  });
+                })
+                .catch(() => setGemini(null));
             });
-          }).catch(() => setGemini(null));
-        });
+        }
+        setIsLoading(false);
+        setIsScanning(false);
         return undefined;
       })
-      .catch((requestError: Error) => setError(requestError.message))
-      .finally(() => setIsLoading(false));
+      .catch((requestError: Error) => {
+        setError(requestError.message);
+        setIsLoading(false);
+        setIsScanning(false);
+      });
   }, []);
+
+  // Compute unique pairs for scanner
+  const pairs = useMemo<Array<[Medicine, Medicine]>>(() => {
+    const list: Array<[Medicine, Medicine]> = [];
+    for (let i = 0; i < selected.length; i += 1) {
+      for (let j = i + 1; j < selected.length; j += 1) {
+        list.push([selected[i], selected[j]]);
+      }
+    }
+    return list;
+  }, [selected]);
+
   const profile = getReviewProfile(findings);
+  const demoScenario = activeScenarioId ? getDemonstrationScenario(activeScenarioId) : undefined;
+
   return (
     <Layout activeStep="results">
       <section className="results-page page-width">
-        <div className="results-head"><div><p className="kicker">Step 03 / Interaction review</p><h1>Read the space<br /><em>between medicines.</em></h1></div><button className="button button-light" onClick={() => navigate('/prescription')}>Edit prescription</button></div>
-        {isLoading ? <div className="empty-results"><Loader label="Analysing prescription" /><p>Reviewing medicine relationships and imported DDInter coverage.</p></div> : error ? <div className="empty-results"><h2>Review unavailable.</h2><p className="error-state">{error}</p><button className="button button-dark" onClick={() => navigate('/prescription')}>Back to builder →</button></div> : selected.length < 2 ? <div className="empty-results"><h2>Nothing to analyse yet.</h2><p>Return to the prescription builder and add at least two medicines.</p><button className="button button-dark" onClick={() => navigate('/prescription')}>Back to builder →</button></div>                 : <><ConclusionCard findings={findings} /><StatusSummary findings={findings} /><div className="results-meta"><span>{selected.length} {selected.length === 1 ? 'medicine' : 'medicines'}</span><span>{findings.length} {findings.length === 1 ? 'unique pair reviewed' : 'unique pairs reviewed'}</span><span>DDInter 2.0 coverage</span></div><DuplicateIngredients medicines={selected} />{gemini && <section className="ai-summary" aria-labelledby="ai-summary-title"><div><p className="kicker">Gemini explanation</p><h2 id="ai-summary-title">A plain-language reading of the evidence</h2><p>{gemini.summary}</p></div><small>AI-generated explanation only. Deterministic findings and source status remain authoritative.</small></section>}<div className="findings-list">{findings.map((finding) => <article className="finding-card" key={finding.id}><div className="finding-top"><div className="pair"><span>{finding.left.genericName}</span><i>×</i><span>{finding.right.genericName}</span></div><span className={`severity ${finding.status === 'evidence-backed' || finding.status === 'demonstration' ? profile.tone : finding.status}`}>{finding.status === 'evidence-backed' ? `${finding.severity ?? 'listed'} DDInter finding` : finding.status === 'no-match' ? 'No matching record' : finding.status === 'demonstration' ? `${finding.severity} demonstration` : 'Coverage incomplete'}</span></div><div className="finding-body"><div><p className="kicker">What we found</p><p>{finding.evidence}</p></div><div><p className="kicker">Interpretation</p><p>{gemini?.explanations[finding.id] ?? finding.explanation}</p></div></div><div className="source-line"><span>Provenance</span>{finding.provenance.sourceName} · {finding.provenance.notes}</div></article>)}</div></>}
+        <div className="results-head">
+          <div>
+            <div className="step-header-with-stepper">
+              <p className="kicker">Step 03 / Interaction review</p>
+              <nav className="inline-workflow-stepper" aria-label="Prescription analysis progress">
+                <button
+                  type="button"
+                  className="stepper-step"
+                  onClick={() => navigate('/patient')}
+                  title="Return to Step 01: Patient Context"
+                >
+                  <span className="stepper-step-num">01</span>
+                  <span className="stepper-step-name">Context</span>
+                </button>
+                <span className="stepper-step-arrow">→</span>
+                <button
+                  type="button"
+                  className="stepper-step"
+                  onClick={() => navigate('/prescription')}
+                  title="Return to Step 02: Prescription Builder"
+                >
+                  <span className="stepper-step-num">02</span>
+                  <span className="stepper-step-name">Build list</span>
+                </button>
+                <span className="stepper-step-arrow">→</span>
+                <span className="stepper-step active" aria-current="step">
+                  <span className="stepper-step-num">03</span>
+                  <span className="stepper-step-name">Evidence</span>
+                </span>
+              </nav>
+            </div>
+            <h1>Read the space<br /><em>between medicines.</em></h1>
+          </div>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="view-mode-tabs" role="tablist" aria-label="Review view modes">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'findings'}
+                className={`view-mode-tab ${viewMode === 'findings' ? 'active' : ''}`}
+                onClick={() => setViewMode('findings')}
+              >
+                <span>📋</span> Findings View
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'network'}
+                className={`view-mode-tab ${viewMode === 'network' ? 'active' : ''}`}
+                onClick={() => setViewMode('network')}
+              >
+                <span>🕸️</span> Network View
+              </button>
+            </div>
+            <button className="button button-light" onClick={() => navigate('/prescription')}>
+              Edit prescription
+            </button>
+          </div>
+        </div>
+
+        {viewMode === 'network' ? (
+          <DrugInteractionNetworkGraph
+            initialDose={quantities['paracetamol'] ?? 1}
+            onDoseChange={(newDose) => setQuantities((q) => ({ ...q, paracetamol: newDose }))}
+          />
+        ) : isLoading || isScanning ? (
+          <PairwiseScanner pairs={pairs} onComplete={() => setIsScanning(false)} />
+        ) : error ? (
+          <div className="empty-results">
+            <h2>Review unavailable.</h2>
+            <p className="error-state">{error}</p>
+            <button className="button button-dark" onClick={() => navigate('/prescription')}>
+              Back to builder →
+            </button>
+          </div>
+        ) : selected.length < 2 ? (
+          <div className="empty-results">
+            <h2>Nothing to analyse yet.</h2>
+            <p>Return to the prescription builder and add at least two medicines.</p>
+            <button className="button button-dark" onClick={() => navigate('/prescription')}>
+              Back to builder →
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Illustrative Demonstration Scenario Banner */}
+            {demoScenario && (
+              <div className="demo-provenance-banner">
+                <div>
+                  <strong>Demonstration Mode: {demoScenario.title}</strong> ({demoScenario.category})
+                  <div>
+                    Visual outcome:{' '}
+                    <strong style={{ color: demoScenario.outcome === 'green' ? '#16a34a' : demoScenario.outcome === 'orange' ? '#ea580c' : '#dc2626' }}>
+                      {demoScenario.outcome.toUpperCase()}
+                    </strong>{' '}
+                    · Synthetic decision support scenario for academic presentation. Not a clinically validated finding.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="button button-light"
+                  onClick={() => navigate('/prescription')}
+                  style={{ fontSize: '11px', padding: '6px 12px' }}
+                >
+                  Change Scenario
+                </button>
+              </div>
+            )}
+
+            {/* Controlled Dose Increase Warning State */}
+            {doseWarning?.isTriggered && (
+              <section className="dose-warning-card" aria-label="Illustrative dose warning">
+                <div className="dose-warning-header">
+                  <span className="dose-warning-badge">⚠️ Demonstration Rule</span>
+                  <h3 className="dose-warning-title">{doseWarning.warningLabel}</h3>
+                </div>
+                <p className="dose-warning-body">{doseWarning.explanation}</p>
+                <div className="dose-warning-meta">
+                  <span><strong>Target medicine:</strong> {doseWarning.medicineName}</span>
+                  <span><strong>Baseline parameter:</strong> {doseWarning.initialDoseText}</span>
+                  <span><strong>Current prescription dose:</strong> {doseWarning.currentDoseText}</span>
+                </div>
+              </section>
+            )}
+
+            <ConclusionCard findings={findings} />
+            <StatusSummary findings={findings} />
+
+            <div className="results-meta">
+              <span>{selected.length} {selected.length === 1 ? 'medicine' : 'medicines'}</span>
+              <span>
+                {findings.length} {findings.length === 1 ? 'unique pair reviewed' : 'unique pairs reviewed'} (calculated N × (N - 1) / 2)
+              </span>
+              <span>{demoScenario ? 'Demonstration Dataset' : 'DDInter 2.0 coverage'}</span>
+            </div>
+
+            <DuplicateIngredients medicines={selected} />
+
+            {gemini && (
+              <section className="ai-summary" aria-labelledby="ai-summary-title">
+                <div>
+                  <p className="kicker">Gemini explanation</p>
+                  <h2 id="ai-summary-title">A plain-language reading of the evidence</h2>
+                  <p>{gemini.summary}</p>
+                </div>
+                <small>AI-generated explanation only. Deterministic findings and source status remain authoritative.</small>
+              </section>
+            )}
+
+            <div className="findings-list">
+              {findings.map((finding) => {
+                const outcomeClass = demoScenario
+                  ? `demo-${demoScenario.outcome}`
+                  : finding.status === 'evidence-backed'
+                  ? profile.tone
+                  : finding.status;
+
+                const badgeText = demoScenario
+                  ? demoScenario.badgeLabel
+                  : finding.status === 'evidence-backed'
+                  ? `${finding.severity ?? 'listed'} DDInter finding`
+                  : finding.status === 'no-match'
+                  ? 'No matching record'
+                  : 'Coverage incomplete';
+
+                return (
+                  <article className={`finding-card ${demoScenario ? `demo-${demoScenario.outcome}` : ''}`} key={finding.id}>
+                    <div className="finding-top">
+                      <div className="pair">
+                        <span>{finding.left.genericName}</span>
+                        <i>×</i>
+                        <span>{finding.right.genericName}</span>
+                      </div>
+                      <span className={`severity ${outcomeClass}`}>
+                        {badgeText}
+                      </span>
+                    </div>
+                    <div className="finding-body">
+                      <div>
+                        <p className="kicker">What we found</p>
+                        <p>{finding.evidence}</p>
+                      </div>
+                      <div>
+                        <p className="kicker">Interpretation</p>
+                        <p>{gemini?.explanations[finding.id] ?? finding.explanation}</p>
+                      </div>
+                    </div>
+                    <div className="source-line">
+                      <span>Provenance</span>
+                      {finding.provenance.sourceName} · {finding.provenance.notes}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
       </section>
     </Layout>
   );
