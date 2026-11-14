@@ -1,0 +1,16 @@
+{
+  "medicines": 253973,
+  "ingredients": 8836,
+  "aliases": 507946,
+  "interactions": 222383,
+  "medicineNutriRows": 1502,
+  "pmbjpRows": 2110,
+  "duplicateProducts": 187,
+  "discontinuedRecords": 7905,
+  "unresolvedMappings": 253973,
+  "conflicts": null,
+  "notes": [
+    "The Indian Medicine Dataset is source-imported and not independently clinically verified.",
+    "DDInter descriptions, mechanisms, management, and citations are null because the downloaded files expose only IDs, drug names, and Level."
+  ]
+}

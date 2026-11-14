@@ -1,0 +1,43 @@
+{
+  "generatedAt": "2026-11-13T21:36:18.265Z",
+  "sources": [
+    {
+      "name": "Indian Medicine Dataset",
+      "url": "https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/indian_medicine_data.csv",
+      "licence": "MIT",
+      "rawRows": 253973,
+      "importedRows": 253973,
+      "sha256": "c9de0182474f652b7790a85bf534d0df9bd814575fcbda7109696d0fb3bec042"
+    },
+    {
+      "name": "MedicineNutri brand compositions",
+      "url": "https://medicinenutri.com/data/medicinenutri-brand-compositions.csv",
+      "licence": "CC BY 4.0",
+      "rawRows": 1502,
+      "importedRows": 1502,
+      "note": "CSV downloaded; JSON endpoint returned HTTP 502 during retrieval."
+    },
+    {
+      "name": "PMBJP official list",
+      "url": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2224371&lang=1&reg=1",
+      "licence": "Government publication; source terms apply",
+      "rawRows": 2110,
+      "importedRows": 2110,
+      "sourcePublicationDate": "2025-12-31"
+    },
+    {
+      "name": "DDInter 2.0",
+      "url": "https://ddinter2.scbdd.com/download/",
+      "licence": "CC BY-NC-SA 4.0",
+      "importedRows": 222383
+    }
+  ],
+  "totals": {
+    "medicines": 253973,
+    "ingredients": 8836,
+    "aliases": 507946,
+    "interactions": 222383,
+    "medicineNutriRows": 1502,
+    "pmbjpRows": 2110
+  }
+}
